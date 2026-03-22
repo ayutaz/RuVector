@@ -1,188 +1,141 @@
-# Claude Code Configuration - RuFlo V3
+# CLAUDE.md
 
-## Behavioral Rules (Always Enforced)
+このファイルは Claude Code (claude.ai/code) がこのリポジトリで作業する際のガイダンスを提供します。
 
-- Do what has been asked; nothing more, nothing less
-- NEVER create files unless they're absolutely necessary for achieving your goal
-- ALWAYS prefer editing an existing file to creating a new one
-- NEVER proactively create documentation files (*.md) or README files unless explicitly requested
-- NEVER save working files, text/mds, or tests to the root folder
-- Never continuously check status after spawning a swarm — wait for results
-- ALWAYS read a file before editing it
-- NEVER commit secrets, credentials, or .env files
+## プロジェクト概要
 
-## File Organization
+RuVector は高性能な自己学習型 Rust ネイティブベクトルデータベースです。`crates/` 配下に100以上のクレートを持つ Cargo ワークスペースで、HNSWインデックス、SIMD加速距離計算、グラフDB（Cypher）、ローカルLLM推論、SONA自己最適化学習、NAPI-RS / WASMバインディングを提供します。
 
-- NEVER save to root folder — use the directories below
-- Use `/src` for source code files
-- Use `/tests` for test files
-- Use `/docs` for documentation and markdown files
-- Use `/config` for configuration files
-- Use `/scripts` for utility scripts
-- Use `/examples` for example code
+**ワークスペースバージョン**: 2.0.6 · **Rust edition**: 2021 · **MSRV**: 1.77
 
-## Project Architecture
-
-- Follow Domain-Driven Design with bounded contexts
-- Keep files under 500 lines
-- Use typed interfaces for all public APIs
-- Prefer TDD London School (mock-first) for new code
-- Use event sourcing for state changes
-- Ensure input validation at system boundaries
-
-### Project Config
-
-- **Topology**: hierarchical-mesh
-- **Max Agents**: 15
-- **Memory**: hybrid
-- **HNSW**: Enabled
-- **Neural**: Enabled
-
-## Build & Test
+## ビルド・テストコマンド
 
 ```bash
-# Build
-npm run build
+# === Rust（メイン） ===
+cargo build --release          # ワークスペース全体ビルド
+cargo test --workspace         # ワークスペース全テスト
+cargo clippy --workspace -- -D warnings   # Lint
+cargo fmt --all                # フォーマット
 
-# Test
-npm test
+# 単一クレートのテスト
+cargo test -p ruvector-core
+cargo test -p ruvector-graph --all-features
+cargo test --test graph_full_integration   # 統合テスト
 
-# Lint
-npm run lint
+# ベンチマーク
+cargo bench -p ruvector-bench
+cargo bench -p ruvector-graph
+
+# === NAPI-RS Node バインディング ===
+npm run build:node             # crates/ruvector-node
+npm run build:graph-node       # crates/ruvector-graph-node
+
+# === WASM ===
+npm run build:wasm             # crates/ruvector-wasm
+npm run build:graph-wasm       # crates/ruvector-graph-wasm（build.sh使用）
+
+# === CLI ===
+cargo run -p ruvector-cli -- <サブコマンド>   # create, insert, search, info, benchmark, export
+cargo run -p ruvector-cli --bin ruvector-mcp # MCPサーバーモード
 ```
 
-- ALWAYS run tests after making code changes
-- ALWAYS verify build succeeds before committing
+## クレートアーキテクチャ
 
-## Security Rules
+全ソースコードは `crates/` 配下にあります。トップレベルの `src/` ディレクトリは存在しません。
 
-- NEVER hardcode API keys, secrets, or credentials in source files
-- NEVER commit .env files or any file containing secrets
-- Always validate user input at system boundaries
-- Always sanitize file paths to prevent directory traversal
-- Run `npx @claude-flow/cli@latest security scan` after security-related changes
+### コア層
+| クレート | 役割 |
+|---------|------|
+| `ruvector-core` | ベクトル格納、HNSWインデックス、SIMD距離計算、量子化、AgenticDB。他の全てが依存する基盤。 |
+| `ruvector-graph` | Cypherパーサー/エグゼキューター付きプロパティグラフDB、ACIDトランザクション、ハイパーエッジ、ベクトル-グラフ混合検索。 |
+| `ruvector-cli` | CLIバイナリ（`create`, `insert`, `search`, `info`, `benchmark`, `export`）+ MCPサーバーバイナリ。 |
+| `ruvector-server` | HTTP/REST APIサーバー。 |
 
-## Concurrency: 1 MESSAGE = ALL RELATED OPERATIONS
+### 自己学習・AI
+| クレート | 役割 |
+|---------|------|
+| `sona` | SONAエンジン — LoRA微調整、EWC++記憶保護、ReasoningBank、軌跡追跡。 |
+| `ruvector-gnn` | 検索品質を時間と共に改善するグラフニューラルネットワーク層。 |
+| `ruvector-attention` | 46種のAttention機構（Flash、線形、グラフ、双曲、mincut-gated）。 |
+| `ruvllm` / `ruvllm-cli` / `ruvllm-wasm` | ローカルLLM推論 — Metal/CUDA/WebGPU上のGGUFモデル。 |
+| `ruvector-router-core` | FastGRNNニューラル推論によるセマンティックリクエストルーティング。 |
+| `ruvector-domain-expansion` | ドメイン間転移学習。 |
 
-- All operations MUST be concurrent/parallel in a single message
-- Use Claude Code's Task tool for spawning agents, not just MCP
-- ALWAYS batch ALL todos in ONE TodoWrite call (5-10+ minimum)
-- ALWAYS spawn ALL agents in ONE message with full instructions via Task tool
-- ALWAYS batch ALL file reads/writes/edits in ONE message
-- ALWAYS batch ALL Bash commands in ONE message
+### 分散システム
+| クレート | 役割 |
+|---------|------|
+| `ruvector-raft` | Raft合意（リーダー選出、ログ複製）。 |
+| `ruvector-replication` | ベクトルクロックによるマルチマスタレプリケーション。 |
+| `ruvector-cluster` | コンシステントハッシュによる水平スケーリング。 |
+| `ruvector-delta-consensus` | CRDTによる振る舞い変更追跡。 |
 
-## Swarm Orchestration
+### 特殊機能
+| クレート | 役割 |
+|---------|------|
+| `ruvector-postgres` | PostgreSQL拡張（230以上のSQL関数）。 |
+| `ruvector-solver` | 劣線形 O(log n) ソルバー — PageRank、スペクトル法。 |
+| `ruvector-sparsifier` | スペクトルグラフスパース化。 |
+| `ruQu` / `ruqu-*` | 量子コヒーレンスとエラー訂正。 |
+| `ruvix/` | RuVix認知カーネル（ベアメタルAArch64、ケイパビリティシステム）。 |
+| `rvAgent/` | AIエージェントフレームワーク（バックエンド、ミドルウェア、ツール、MCP/ACP）。 |
+| `cognitum-gate-*` | Cognitumチップゲートカーネル / TileZero。 |
 
-- MUST initialize the swarm using CLI tools when starting complex tasks
-- MUST spawn concurrent agents using Claude Code's Task tool
-- Never use CLI tools alone for execution — Task tool agents do the actual work
-- MUST call CLI tools AND Task tool in ONE message for complex work
+### バインディングパターン（core → node + wasm）
 
-### 3-Tier Model Routing (ADR-026)
+多くのクレートはトリプルパターンに従います:
+- `ruvector-X` — 純粋Rustコア
+- `ruvector-X-node` — Node.js向けNAPI-RSバインディング
+- `ruvector-X-wasm` — ブラウザ向けwasm-bindgenバインディング
 
-| Tier | Handler | Latency | Cost | Use Cases |
-|------|---------|---------|------|-----------|
-| **1** | Agent Booster (WASM) | <1ms | $0 | Simple transforms (var→const, add types) — Skip LLM |
-| **2** | Haiku | ~500ms | $0.0002 | Simple tasks, low complexity (<30%) |
-| **3** | Sonnet/Opus | 2-5s | $0.003-0.015 | Complex reasoning, architecture, security (>30%) |
+NAPI-RSプリビルトバイナリはプラットフォームごとに `npm/packages/` に配置。npmワークスペースルートは `package.json` で、ワークスペース: `crates/ruvector-node`, `crates/ruvector-wasm`, `crates/ruvector-graph-node`, `crates/ruvector-graph-wasm`。
 
-- Always check for `[AGENT_BOOSTER_AVAILABLE]` or `[TASK_MODEL_RECOMMENDATION]` before spawning agents
-- Use Edit tool directly when `[AGENT_BOOSTER_AVAILABLE]`
+## フィーチャーフラグ（ruvector-core）
 
-## Swarm Configuration & Anti-Drift
-
-- ALWAYS use hierarchical topology for coding swarms
-- Keep maxAgents at 6-8 for tight coordination
-- Use specialized strategy for clear role boundaries
-- Use `raft` consensus for hive-mind (leader maintains authoritative state)
-- Run frequent checkpoints via `post-task` hooks
-- Keep shared memory namespace for all agents
-
-```bash
-npx @claude-flow/cli@latest swarm init --topology hierarchical --max-agents 8 --strategy specialized
+```
+default = ["simd", "storage", "hnsw", "api-embeddings", "parallel"]
+simd           — SimSIMD加速（WASM不可）
+parallel       — rayon/crossbeam並列処理（WASM不可）
+storage        — redb/memmap2ファイルベース永続化（WASM不可）
+hnsw           — hnsw_rsによるHNSWインデックス（mmap依存のためWASM不可）
+memory-only    — WASMターゲット用の純粋インメモリ
+api-embeddings — reqwestベースのAPIエンベディング（WASM不可）
+onnx-embeddings — ort + tokenizersによるローカルONNX推論
 ```
 
-## Swarm Execution Rules
+WASMクレートは `simd`, `parallel`, `storage`, `hnsw` を無効化し、`memory-only` を有効化します。
 
-- ALWAYS use `run_in_background: true` for all agent Task calls
-- ALWAYS put ALL agent Task calls in ONE message for parallel execution
-- After spawning, STOP — do NOT add more tool calls or check status
-- Never poll TaskOutput or check swarm status — trust agents to return
-- When agent results arrive, review ALL results before proceeding
+## 重要な依存関係パッチ
 
-## V3 CLI Commands
+`hnsw_rs` はWASMの getrandom 互換性のために、rand 0.9 の代わりに rand 0.8 を使うようローカルパッチ（`patches/hnsw_rs`）されています。このパッチを確認せずに rand をアップグレードしないでください。
 
-### Core Commands
+## ファイル構成
 
-| Command | Subcommands | Description |
-|---------|-------------|-------------|
-| `init` | 4 | Project initialization |
-| `agent` | 8 | Agent lifecycle management |
-| `swarm` | 6 | Multi-agent swarm coordination |
-| `memory` | 11 | AgentDB memory with HNSW search |
-| `task` | 6 | Task creation and lifecycle |
-| `session` | 7 | Session state management |
-| `hooks` | 17 | Self-learning hooks + 12 workers |
-| `hive-mind` | 6 | Byzantine fault-tolerant consensus |
+- `crates/` — 全Rustソースコード（100以上のクレート）
+- `tests/` — ワークスペースレベル統合テスト
+- `examples/` — サンプルアプリケーション（DNA、refrag-pipeline、scipix、robotics等）
+- `benches/` / `benchmarks/` — ベンチマークスイート
+- `scripts/` — ビルド、デプロイ、パブリッシュ、学習スクリプト
+- `npm/` — NAPI-RSプリビルトバイナリとnpmパブリッシュ基盤
+- `ui/` — UIコンポーネント（ruvocal）
+- `docs/` — ドキュメント
+- `patches/` — 依存関係パッチ（hnsw_rs）
 
-### Quick CLI Examples
+## 行動ルール
 
-```bash
-npx @claude-flow/cli@latest init --wizard
-npx @claude-flow/cli@latest agent spawn -t coder --name my-coder
-npx @claude-flow/cli@latest swarm init --v3-mode
-npx @claude-flow/cli@latest memory search --query "authentication patterns"
-npx @claude-flow/cli@latest doctor --fix
-```
+- 要求されたことだけを行う。それ以上でもそれ以下でもない
+- 絶対に必要な場合を除き、ファイルを作成しない
+- 新規作成よりも既存ファイルの編集を常に優先する
+- 明示的に要求されない限り、ドキュメントファイルを自発的に作成しない
+- 作業ファイル、テキスト/md、テストをルートフォルダに保存しない
+- ファイルを編集する前に必ず読む
+- シークレット、認証情報、.envファイルをコミットしない
+- コード変更後は必ずテストを実行する
+- コミット前に必ずビルド成功を確認する
+- ファイルは500行以内に保つ
 
-## Available Agents (60+ Types)
+## 並行処理: 1メッセージ = 全関連操作
 
-### Core Development
-`coder`, `reviewer`, `tester`, `planner`, `researcher`
-
-### Specialized
-`security-architect`, `security-auditor`, `memory-specialist`, `performance-engineer`
-
-### Swarm Coordination
-`hierarchical-coordinator`, `mesh-coordinator`, `adaptive-coordinator`
-
-### GitHub & Repository
-`pr-manager`, `code-review-swarm`, `issue-tracker`, `release-manager`
-
-### SPARC Methodology
-`sparc-coord`, `sparc-coder`, `specification`, `pseudocode`, `architecture`
-
-## Memory Commands Reference
-
-```bash
-# Store (REQUIRED: --key, --value; OPTIONAL: --namespace, --ttl, --tags)
-npx @claude-flow/cli@latest memory store --key "pattern-auth" --value "JWT with refresh" --namespace patterns
-
-# Search (REQUIRED: --query; OPTIONAL: --namespace, --limit, --threshold)
-npx @claude-flow/cli@latest memory search --query "authentication patterns"
-
-# List (OPTIONAL: --namespace, --limit)
-npx @claude-flow/cli@latest memory list --namespace patterns --limit 10
-
-# Retrieve (REQUIRED: --key; OPTIONAL: --namespace)
-npx @claude-flow/cli@latest memory retrieve --key "pattern-auth" --namespace patterns
-```
-
-## Quick Setup
-
-```bash
-claude mcp add claude-flow -- npx -y @claude-flow/cli@latest
-npx @claude-flow/cli@latest daemon start
-npx @claude-flow/cli@latest doctor --fix
-```
-
-## Claude Code vs CLI Tools
-
-- Claude Code's Task tool handles ALL execution: agents, file ops, code generation, git
-- CLI tools handle coordination via Bash: swarm init, memory, hooks, routing
-- NEVER use CLI tools as a substitute for Task tool agents
-
-## Support
-
-- Documentation: https://github.com/ruvnet/claude-flow
-- Issues: https://github.com/ruvnet/claude-flow/issues
+- 全てのファイル読み書き/編集を1つのメッセージにまとめる
+- 全てのBashコマンドを1つのメッセージにまとめる
+- 全てのエージェント起動を1つのメッセージにまとめて並列実行する
+- エージェント起動後は停止する — ステータスをポーリングせず、結果を待つ
